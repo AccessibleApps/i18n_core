@@ -44,7 +44,10 @@ def _get_translator_for_domain(domain: str) -> support.NullTranslations:
 
 
 def _resolve_domain_for_call() -> str:
-    mod_name = get_calling_module_name()
+    return _resolve_domain_for_module(get_calling_module_name())
+
+
+def _resolve_domain_for_module(mod_name: Optional[str]) -> str:
     if not mod_name:
         domain = REGISTRY.get_default_domain() or infer_domain_from_module("i18n_core")
         logger.debug("i18n: resolve domain: no caller, using %s", domain)
@@ -77,7 +80,11 @@ def _resolve_domain_for_call() -> str:
 
 
 def _dynamic_gettext(message: str) -> str:
-    domain = _resolve_domain_for_call()
+    return _gettext_for_module(get_calling_module_name(), message)
+
+
+def _gettext_for_module(mod_name: Optional[str], message: str) -> str:
+    domain = _resolve_domain_for_module(mod_name)
     t = _get_translator_for_domain(domain)
     # Python 3 compatibility
     gettext_func = getattr(t, "gettext", getattr(t, "ugettext", None))
@@ -96,11 +103,14 @@ def _dynamic_ngettext(singular: str, plural: str, n: int) -> str:
 
 
 def _dynamic_lazy_gettext(message: str) -> support.LazyProxy:
+    # At evaluation time the caller would be Babel. Keep only the module name
+    # so later domain registrations and locale changes still take effect.
+    mod_name = get_calling_module_name()
     try:
-        return support.LazyProxy(lambda: _dynamic_gettext(message), enable_cache=False)  # type: ignore[call-arg]
+        return support.LazyProxy(_gettext_for_module, mod_name, message, enable_cache=False)
     except TypeError:
         # Older Babel without enable_cache
-        return support.LazyProxy(lambda: _dynamic_gettext(message))
+        return support.LazyProxy(_gettext_for_module, mod_name, message)
 
 
 _ = _dynamic_gettext
